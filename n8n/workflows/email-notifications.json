@@ -1,0 +1,256 @@
+{
+    "name": "HelpDesk - Email Notification Workflow",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "notification",
+                "responseMode": "lastNode",
+                "options": {}
+            },
+            "id": "webhook-notify",
+            "name": "Notification Webhook",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 2,
+            "position": [
+                250,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "rules": {
+                    "rules": [
+                        {
+                            "output": 0,
+                            "value": "ticket_assigned"
+                        },
+                        {
+                            "output": 1,
+                            "value": "ticket_reassigned"
+                        },
+                        {
+                            "output": 2,
+                            "value": "comment_added"
+                        },
+                        {
+                            "output": 3,
+                            "value": "sla_warning"
+                        },
+                        {
+                            "output": 4,
+                            "value": "sla_critical"
+                        }
+                    ]
+                },
+                "fallbackOutput": 5,
+                "dataType": "string",
+                "value1": "={{ $json.body.event }}"
+            },
+            "id": "switch-notification",
+            "name": "Route Notification",
+            "type": "n8n-nodes-base.switch",
+            "typeVersion": 3,
+            "position": [
+                480,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "fromEmail": "helpdesk@company.com",
+                "toEmail": "={{ $json.body.assigneeEmail || 'support@company.com' }}",
+                "subject": "Ticket Assigned: {{ $json.body.ticketId }}",
+                "text": "You have been assigned a new ticket.\n\nTicket ID: {{ $json.body.ticketId }}\n\nPlease log in to the Help Desk to view details.",
+                "options": {}
+            },
+            "id": "email-assigned",
+            "name": "Email: Ticket Assigned",
+            "type": "n8n-nodes-base.emailSend",
+            "typeVersion": 2,
+            "position": [
+                720,
+                100
+            ],
+            "credentials": {
+                "smtp": {
+                    "id": "1",
+                    "name": "SMTP Account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "fromEmail": "helpdesk@company.com",
+                "toEmail": "={{ $json.body.assigneeEmail || 'support@company.com' }}",
+                "subject": "Ticket Reassigned: {{ $json.body.ticketId }}",
+                "text": "A ticket has been reassigned to you.\n\nTicket ID: {{ $json.body.ticketId }}",
+                "options": {}
+            },
+            "id": "email-reassigned",
+            "name": "Email: Ticket Reassigned",
+            "type": "n8n-nodes-base.emailSend",
+            "typeVersion": 2,
+            "position": [
+                720,
+                250
+            ],
+            "credentials": {
+                "smtp": {
+                    "id": "1",
+                    "name": "SMTP Account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "fromEmail": "helpdesk@company.com",
+                "toEmail": "={{ $json.body.requesterEmail || 'support@company.com' }}",
+                "subject": "New Comment on Ticket: {{ $json.body.ticketId }}",
+                "text": "A new comment has been added to your ticket.\n\nTicket ID: {{ $json.body.ticketId }}",
+                "options": {}
+            },
+            "id": "email-comment",
+            "name": "Email: Comment Added",
+            "type": "n8n-nodes-base.emailSend",
+            "typeVersion": 2,
+            "position": [
+                720,
+                400
+            ],
+            "credentials": {
+                "smtp": {
+                    "id": "1",
+                    "name": "SMTP Account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "fromEmail": "helpdesk@company.com",
+                "toEmail": "supervisor@company.com",
+                "subject": "⚠️ SLA Warning: Ticket {{ $json.body.ticketId }}",
+                "text": "SLA Warning Level: {{ $json.body.level }}\n\n{{ $json.body.message }}\n\nTicket ID: {{ $json.body.ticketId }}",
+                "options": {}
+            },
+            "id": "email-sla-warn",
+            "name": "Email: SLA Warning",
+            "type": "n8n-nodes-base.emailSend",
+            "typeVersion": 2,
+            "position": [
+                720,
+                550
+            ],
+            "credentials": {
+                "smtp": {
+                    "id": "1",
+                    "name": "SMTP Account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "fromEmail": "helpdesk@company.com",
+                "toEmail": "admin@company.com",
+                "subject": "🚨 CRITICAL SLA Breach: Ticket {{ $json.body.ticketId }}",
+                "text": "CRITICAL SLA Breach!\n\n{{ $json.body.message }}\n\nTicket ID: {{ $json.body.ticketId }}\nPriority has been elevated to Critical.",
+                "options": {}
+            },
+            "id": "email-sla-critical",
+            "name": "Email: SLA Critical",
+            "type": "n8n-nodes-base.emailSend",
+            "typeVersion": 2,
+            "position": [
+                720,
+                700
+            ],
+            "credentials": {
+                "smtp": {
+                    "id": "1",
+                    "name": "SMTP Account"
+                }
+            }
+        },
+        {
+            "parameters": {},
+            "id": "fallback",
+            "name": "Unknown Event",
+            "type": "n8n-nodes-base.noOp",
+            "typeVersion": 1,
+            "position": [
+                720,
+                850
+            ]
+        }
+    ],
+    "connections": {
+        "Notification Webhook": {
+            "main": [
+                [
+                    {
+                        "node": "Route Notification",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Route Notification": {
+            "main": [
+                [
+                    {
+                        "node": "Email: Ticket Assigned",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Email: Ticket Reassigned",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Email: Comment Added",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Email: SLA Warning",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Email: SLA Critical",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Unknown Event",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "tags": [
+        {
+            "name": "helpdesk"
+        },
+        {
+            "name": "notifications"
+        }
+    ]
+}

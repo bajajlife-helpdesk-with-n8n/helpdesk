@@ -1,0 +1,442 @@
+{
+    "name": "HelpDesk - Ticket Lifecycle Workflow",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "ticket-lifecycle",
+                "responseMode": "responseNode",
+                "options": {}
+            },
+            "id": "webhook-lifecycle",
+            "name": "Ticket Lifecycle Webhook",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 2,
+            "position": [
+                250,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "rules": {
+                    "rules": [
+                        {
+                            "output": 0,
+                            "value": "ticket_created"
+                        },
+                        {
+                            "output": 1,
+                            "value": "status_transition"
+                        },
+                        {
+                            "output": 2,
+                            "value": "sla_auto_escalation"
+                        }
+                    ]
+                },
+                "fallbackOutput": 3,
+                "dataType": "string",
+                "value1": "={{ $json.body.event }}"
+            },
+            "id": "switch-event",
+            "name": "Route by Event",
+            "type": "n8n-nodes-base.switch",
+            "typeVersion": 3,
+            "position": [
+                480,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "rules": {
+                    "rules": [
+                        {
+                            "output": 0,
+                            "value": "todo_to_in_progress"
+                        },
+                        {
+                            "output": 1,
+                            "value": "todo_to_escalated"
+                        },
+                        {
+                            "output": 2,
+                            "value": "in_progress_to_resolved"
+                        },
+                        {
+                            "output": 3,
+                            "value": "in_progress_to_done"
+                        },
+                        {
+                            "output": 4,
+                            "value": "in_progress_to_escalated"
+                        },
+                        {
+                            "output": 5,
+                            "value": "escalated_to_todo"
+                        },
+                        {
+                            "output": 6,
+                            "value": "escalated_to_in_progress"
+                        },
+                        {
+                            "output": 7,
+                            "value": "escalated_to_escalated"
+                        },
+                        {
+                            "output": 8,
+                            "value": "resolved_to_reopen"
+                        },
+                        {
+                            "output": 9,
+                            "value": "resolved_to_done"
+                        }
+                    ]
+                },
+                "fallbackOutput": 10,
+                "dataType": "string",
+                "value1": "={{ $json.body.transition.from }}_to_{{ $json.body.transition.to }}"
+            },
+            "id": "switch-transition",
+            "name": "Route by Transition",
+            "type": "n8n-nodes-base.switch",
+            "typeVersion": 3,
+            "position": [
+                720,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{ $json.body.triggeredBy }}",
+                            "operation": "equals",
+                            "value2": "={{ $json.body.ticket.assignee_id }}"
+                        }
+                    ]
+                }
+            },
+            "id": "check-assignee-in-progress",
+            "name": "Check Assignee (In Progress)",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 2,
+            "position": [
+                960,
+                100
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "http://backend:3000/api/webhooks/n8n/callback",
+                "sendBody": true,
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "action",
+                            "value": "update_ticket"
+                        },
+                        {
+                            "name": "ticketId",
+                            "value": "={{ $json.body.ticket.id }}"
+                        },
+                        {
+                            "name": "data",
+                            "value": "={{ JSON.stringify({ status: $json.body.transition.to }) }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "callback-update",
+            "name": "Callback: Update Ticket",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4,
+            "position": [
+                1200,
+                100
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "http://backend:3000/api/webhooks/n8n/callback",
+                "sendBody": true,
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "action",
+                            "value": "escalate"
+                        },
+                        {
+                            "name": "ticketId",
+                            "value": "={{ $json.body.ticket.id }}"
+                        },
+                        {
+                            "name": "data",
+                            "value": "={{ JSON.stringify({ reason: 'Escalated via transition', escalated_at: new Date().toISOString() }) }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "callback-escalate",
+            "name": "Callback: Escalate",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4,
+            "position": [
+                960,
+                350
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{ $json.body.comment }}",
+                            "operation": "isNotEmpty"
+                        }
+                    ]
+                }
+            },
+            "id": "check-resolution-comments",
+            "name": "Check Resolution Comments",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 2,
+            "position": [
+                960,
+                500
+            ]
+        },
+        {
+            "parameters": {
+                "respondWith": "json",
+                "responseBody": "={{ JSON.stringify({ success: true, message: 'Lifecycle transition processed' }) }}"
+            },
+            "id": "respond-success",
+            "name": "Respond Success",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1,
+            "position": [
+                1440,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "respondWith": "json",
+                "responseBody": "={{ JSON.stringify({ success: false, message: 'Validation failed' }) }}",
+                "options": {
+                    "responseCode": 400
+                }
+            },
+            "id": "respond-error",
+            "name": "Respond Error",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1,
+            "position": [
+                1200,
+                650
+            ]
+        }
+    ],
+    "connections": {
+        "Ticket Lifecycle Webhook": {
+            "main": [
+                [
+                    {
+                        "node": "Route by Event",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Route by Event": {
+            "main": [
+                [
+                    {
+                        "node": "Respond Success",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Route by Transition",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Callback: Escalate",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Respond Success",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Route by Transition": {
+            "main": [
+                [
+                    {
+                        "node": "Check Assignee (In Progress)",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Callback: Escalate",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Check Resolution Comments",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Check Resolution Comments",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Callback: Escalate",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Callback: Update Ticket",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Callback: Update Ticket",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Callback: Escalate",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Callback: Update Ticket",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Callback: Update Ticket",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Respond Success",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Check Assignee (In Progress)": {
+            "main": [
+                [
+                    {
+                        "node": "Callback: Update Ticket",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Respond Error",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Check Resolution Comments": {
+            "main": [
+                [
+                    {
+                        "node": "Callback: Update Ticket",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Respond Error",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Callback: Update Ticket": {
+            "main": [
+                [
+                    {
+                        "node": "Respond Success",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Callback: Escalate": {
+            "main": [
+                [
+                    {
+                        "node": "Respond Success",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "tags": [
+        {
+            "name": "helpdesk"
+        },
+        {
+            "name": "lifecycle"
+        }
+    ]
+}

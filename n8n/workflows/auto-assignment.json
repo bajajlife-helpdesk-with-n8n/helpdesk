@@ -1,0 +1,214 @@
+{
+    "name": "HelpDesk - Auto Assignment Workflow",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "auto-assign",
+                "responseMode": "responseNode",
+                "options": {}
+            },
+            "id": "webhook-assign",
+            "name": "Auto Assign Webhook",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 2,
+            "position": [
+                250,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "method": "GET",
+                "url": "http://backend:3000/api/admin/assignment-rules",
+                "options": {
+                    "queryParameters": {
+                        "parameters": [
+                            {
+                                "name": "categoryId",
+                                "value": "={{ $json.body.ticket.category_id }}"
+                            }
+                        ]
+                    }
+                }
+            },
+            "id": "get-rules",
+            "name": "Get Assignment Rules",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4,
+            "position": [
+                480,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "number": [
+                        {
+                            "value1": "={{ $json.length }}",
+                            "operation": "greaterThan",
+                            "value2": 0
+                        }
+                    ]
+                }
+            },
+            "id": "has-rules",
+            "name": "Has Rules?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 2,
+            "position": [
+                720,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "const rules = $input.all();\nconst sortedRules = rules.sort((a, b) => a.json.priority - b.json.priority);\nreturn [{ json: { selectedAgentId: sortedRules[0].json.agent_id, selectedAgentName: sortedRules[0].json.agent_name } }];"
+            },
+            "id": "select-agent",
+            "name": "Select Best Agent",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                960,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "http://backend:3000/api/webhooks/n8n/callback",
+                "sendBody": true,
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "action",
+                            "value": "auto_assign_result"
+                        },
+                        {
+                            "name": "ticketId",
+                            "value": "={{ $('Auto Assign Webhook').item.json.body.ticket.id }}"
+                        },
+                        {
+                            "name": "data",
+                            "value": "={{ JSON.stringify({ assigneeId: $json.selectedAgentId }) }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "assign-callback",
+            "name": "Assign Callback",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4,
+            "position": [
+                1200,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "respondWith": "json",
+                "responseBody": "={{ JSON.stringify({ success: true, assigned: true }) }}"
+            },
+            "id": "respond-assigned",
+            "name": "Respond Assigned",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1,
+            "position": [
+                1440,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "respondWith": "json",
+                "responseBody": "={{ JSON.stringify({ success: true, assigned: false, reason: 'No rules found' }) }}"
+            },
+            "id": "respond-no-rules",
+            "name": "Respond No Rules",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1,
+            "position": [
+                960,
+                450
+            ]
+        }
+    ],
+    "connections": {
+        "Auto Assign Webhook": {
+            "main": [
+                [
+                    {
+                        "node": "Get Assignment Rules",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Get Assignment Rules": {
+            "main": [
+                [
+                    {
+                        "node": "Has Rules?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Has Rules?": {
+            "main": [
+                [
+                    {
+                        "node": "Select Best Agent",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Respond No Rules",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Select Best Agent": {
+            "main": [
+                [
+                    {
+                        "node": "Assign Callback",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Assign Callback": {
+            "main": [
+                [
+                    {
+                        "node": "Respond Assigned",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "tags": [
+        {
+            "name": "helpdesk"
+        },
+        {
+            "name": "assignment"
+        }
+    ]
+}

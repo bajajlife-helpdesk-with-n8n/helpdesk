@@ -1,0 +1,194 @@
+{
+    "name": "HelpDesk - SLA Escalation Cron",
+    "nodes": [
+        {
+            "parameters": {
+                "rule": {
+                    "interval": [
+                        {
+                            "field": "hours",
+                            "hoursInterval": 1
+                        }
+                    ]
+                }
+            },
+            "id": "cron-trigger",
+            "name": "Hourly SLA Check",
+            "type": "n8n-nodes-base.scheduleTrigger",
+            "typeVersion": 1.2,
+            "position": [
+                250,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "method": "GET",
+                "url": "http://backend:3000/api/tickets",
+                "options": {
+                    "queryParameters": {
+                        "parameters": [
+                            {
+                                "name": "all",
+                                "value": "true"
+                            },
+                            {
+                                "name": "limit",
+                                "value": "200"
+                            }
+                        ]
+                    }
+                }
+            },
+            "id": "get-tickets",
+            "name": "Get All Active Tickets",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4,
+            "position": [
+                480,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "const tickets = $input.first().json.tickets || [];\nconst now = new Date();\nconst results = [];\n\nfor (const ticket of tickets) {\n  if (['done', 'resolved'].includes(ticket.status)) continue;\n  \n  const updatedAt = new Date(ticket.updated_at);\n  const hoursInactive = (now - updatedAt) / (1000 * 60 * 60);\n  \n  if (hoursInactive >= 72 && ticket.escalation_level === 'level_2') {\n    results.push({ json: { ...ticket, escalation_action: 'level_3', hours_inactive: Math.round(hoursInactive) } });\n  } else if (hoursInactive >= 48 && ticket.escalation_level === 'level_1') {\n    results.push({ json: { ...ticket, escalation_action: 'level_2', hours_inactive: Math.round(hoursInactive) } });\n  } else if (hoursInactive >= 24 && ticket.escalation_level === 'none') {\n    results.push({ json: { ...ticket, escalation_action: 'level_1', hours_inactive: Math.round(hoursInactive) } });\n  }\n}\n\nreturn results.length > 0 ? results : [{ json: { no_escalations: true } }];"
+            },
+            "id": "check-sla",
+            "name": "Check SLA Thresholds",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                720,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "boolean": [
+                        {
+                            "value1": "={{ $json.no_escalations }}",
+                            "operation": "notEqual",
+                            "value2": true
+                        }
+                    ]
+                }
+            },
+            "id": "has-escalations",
+            "name": "Has Escalations?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 2,
+            "position": [
+                960,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "http://backend:3000/api/webhooks/n8n/callback",
+                "sendBody": true,
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "action",
+                            "value": "escalate"
+                        },
+                        {
+                            "name": "ticketId",
+                            "value": "={{ $json.id }}"
+                        },
+                        {
+                            "name": "data",
+                            "value": "={{ JSON.stringify({ reason: 'SLA breach: ' + $json.hours_inactive + ' hours inactive', level: $json.escalation_action }) }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "escalate-ticket",
+            "name": "Escalate Ticket",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4,
+            "position": [
+                1200,
+                200
+            ]
+        },
+        {
+            "parameters": {},
+            "id": "no-op",
+            "name": "No Escalations Needed",
+            "type": "n8n-nodes-base.noOp",
+            "typeVersion": 1,
+            "position": [
+                1200,
+                450
+            ]
+        }
+    ],
+    "connections": {
+        "Hourly SLA Check": {
+            "main": [
+                [
+                    {
+                        "node": "Get All Active Tickets",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Get All Active Tickets": {
+            "main": [
+                [
+                    {
+                        "node": "Check SLA Thresholds",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Check SLA Thresholds": {
+            "main": [
+                [
+                    {
+                        "node": "Has Escalations?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Has Escalations?": {
+            "main": [
+                [
+                    {
+                        "node": "Escalate Ticket",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "No Escalations Needed",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "tags": [
+        {
+            "name": "helpdesk"
+        },
+        {
+            "name": "sla"
+        }
+    ]
+}
